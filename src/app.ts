@@ -901,6 +901,41 @@ function buildHelpMessage(userId: number): string {
   ].join("\n");
 }
 
+async function promptSenderTargetSelection(
+  ctx: Context,
+  userId: number,
+): Promise<void> {
+  if (getUserSettings(userId).senderModeEnabled === undefined) {
+    setSenderModeEnabled(userId, true);
+    await savePersistedState();
+  }
+
+  if (!isSenderModeEnabled(userId) || !mongoReady) {
+    return;
+  }
+
+  const targetIds = await getTargetIds(userId);
+  if (targetIds.length > 0) {
+    return;
+  }
+
+  const users = await getSelectableTargets(userId);
+  if (!users.length) {
+    await ctx.reply(
+      "Sender mode is ON, but no other verified users are available yet. Use /set_target <user_id> when they are available.",
+    );
+    return;
+  }
+
+  await ctx.reply(
+    "<b>Sender mode is ON.</b> Select a user to receive forwarded media:",
+    {
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: buildSingleTargetKeyboard(users) },
+    },
+  );
+}
+
 async function buildStatusMessage(userId: number): Promise<string> {
   const pendingCount = pendingQueues.get(userId)?.items.length ?? 0;
   const targetLabel = await getTargetLabel(userId);
@@ -989,10 +1024,12 @@ bot.command("start", async (ctx) => {
     await ctx.reply(
       `✅ Invitation accepted. Your access is now active.\n\n${buildWelcomeMessage(userId)}`,
     );
+    await promptSenderTargetSelection(ctx, userId);
     return;
   }
 
   await ctx.reply(buildWelcomeMessage(userId));
+  await promptSenderTargetSelection(ctx, userId);
 });
 
 bot.command("join", async (ctx) => {
@@ -1041,6 +1078,7 @@ bot.command("join", async (ctx) => {
   await ctx.reply(
     `✅ Invitation accepted. Your access is now active.\n\n${buildWelcomeMessage(userId)}`,
   );
+  await promptSenderTargetSelection(ctx, userId);
 });
 
 bot.command("help", async (ctx) => {
@@ -1576,6 +1614,7 @@ bot.on("text", async (ctx, next) => {
   await ctx.reply(
     `✅ Invitation accepted. Your access is now active.\n\n${buildWelcomeMessage(userId)}`,
   );
+  await promptSenderTargetSelection(ctx, userId);
 });
 
 bot.on("text", async (ctx, next) => {
